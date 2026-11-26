@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
-# Builds FixMyMix.app (universal: Intel + Apple Silicon), ad-hoc signs it, and
+# Builds FixMyMix.app (Apple silicon), ad-hoc signs it, and
 # wraps it in a drag-to-Applications DMG. macOS only (uses codesign, hdiutil).
 #
 #   npm run app:dmg                      → ~/Desktop/FixMyMix-build/FixMyMix-<version>.dmg
 #   FIXMYMIX_APP_OUT=/path npm run app:dmg
-#   FIXMYMIX_ARCH=arm64 npm run app:dmg  → single-architecture build (smaller)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 OUT="${FIXMYMIX_APP_OUT:-$HOME/Desktop/FixMyMix-build}"
-ARCH="${FIXMYMIX_ARCH:-universal}"
+ARCH="${FIXMYMIX_ARCH:-arm64}"
 VERSION="$(node -p "require('./package.json').version")"
 APP="$OUT/FixMyMix-darwin-$ARCH/FixMyMix.app"
 DMG="$OUT/FixMyMix-$VERSION.dmg"
