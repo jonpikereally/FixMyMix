@@ -37,10 +37,10 @@
           <span class="muted small">Flick up on a channel for more, down for less — the same as the buttons. A slow drag still scrolls.</span>
         </span>
       </label>
-      <label class="setting">
-        <input id="keepAwake" type="checkbox" checked>
+      <label class="setting" data-awake-control>
+        <input id="keepAwake" type="checkbox" data-awake-toggle checked>
         <span>
-          <strong>Keep the screen on</strong>
+          <strong>Keep screen awake</strong>
           <span class="muted small" id="keepAwakeHint">Stops the phone locking while this page is open, so you never miss a green confirmation.</span>
         </span>
       </label>
@@ -82,6 +82,14 @@
       <p id="hint" class="muted small"></p>
       <div id="myMessages"></div>
     </section>
+
+    <div class="awake-bar" data-awake-control>
+      <label class="awake-row">
+        <input type="checkbox" class="awake-switch" data-awake-toggle checked>
+        <span class="awake-label">Keep screen awake</span>
+        <span class="awake-state" data-awake-state>On</span>
+      </label>
+    </div>
   </main>
   <form id="composer" class="composer hidden">
     <div class="inner">

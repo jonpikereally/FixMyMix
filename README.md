@@ -31,7 +31,7 @@ The first mode is **Mix mode**: performers ask the engineer for more or less of 
 
 ## Running it
 
-Two ways to run the same server. Neither needs internet once it's going.
+Three ways to run the same server (Mac menu-bar app, terminal, or Raspberry Pi). None of them need internet once running.
 
 ### Menu-bar app (Mac)
 
@@ -101,6 +101,10 @@ The terminal prints the LAN address(es) and the admin passcode:
 
 The admin board is just a web page too, so it can run on an iPad (or a phone, or a second laptop) on the same Wi-Fi: open `http://<address>/admin`, enter the passcode, and use Share → *Add to Home Screen* for a full-screen board. Any number of admin devices can be open at once. The server itself still runs on the Mac — an iPad can't host it.
 
+### On a Raspberry Pi
+
+See [`pi/README.md`](pi/README.md) to run FixMyMix as a systemd service on a 64-bit Raspberry Pi (Node.js 20+, zero runtime npm dependencies, read-only SD card support with manual `sudo fixmymix-save`, and an optional `nginx` + Avahi setup serving `http://fixmymix.local` alongside MixingSurface).
+
 ### Options
 
 | Variable | Default | Purpose |
@@ -120,7 +124,7 @@ What actually goes wrong at shows, and what the app and you do about it.
 **The app's side**
 
 - The menu-bar app keeps the Mac awake while the server runs (*Keep Mac awake while running*, on by default). The lid still has to stay open.
-- Stage pages keep the phone's screen on (⚙ → *Keep the screen on*, default on), so nobody misses a green confirmation because their phone locked.
+- All six pages (`/`, `/stage`, `/admin`, `/join`, `/errors`, `/report`) share a **Keep screen awake** toggle (default on, remembered per device; also inside ⚙ Settings on `/stage`), so nobody misses a green confirmation or QR code because their screen locked. On `https://` / `localhost` it uses Screen Wake Lock; on plain `http://` it falls back to a tiny silent looping video (`public/media/keepalive.mp4`, no audio) after the first tap.
 - A tap survives a Wi-Fi blip: it retries quietly for ~15 s with a *Sending…* note, and the server applies each tap exactly once, so a retry never turns "more" into "more ×2".
 - The board shows a green dot on every connected performer and "N devices connected"; the menu bar shows the device count too.
 - **Buzz everyone** (and a per-performer *Buzz*) makes phones vibrate and flash — the soundcheck "is everyone on?" test, and a way to get someone's attention mid-set.
@@ -161,7 +165,8 @@ src/tls.js        Self-signed certificate (created on first start)
 public/           Static app: landing, stage, admin and join pages, no build step
                   (js/midi.js: Web MIDI learn; js/qr.js: QR encoder for the join page)
 desktop/          Menu-bar app (Electron): tray menu, icons, packaging plist
-test/             node:test suites for state, api/auth and the tray menu
+pi/               Raspberry Pi systemd service, installer, read-only save helper, and .local proxy scripts
+test/             node:test suites for state, api/auth, server, error codes, and the tray menu
 ```
 
 `npm run icons` regenerates the tray and app icons from `desktop/scripts/icons.mjs` (a dependency-free PNG/ICNS writer), so there are no binary assets to maintain by hand.

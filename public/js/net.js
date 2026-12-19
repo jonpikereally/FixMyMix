@@ -147,21 +147,198 @@ function responseError(res, data) {
 
 /**
  * Keeps the screen on while the page is open (a locked phone can't show a
- * green confirmation). Browsers drop the lock when the tab hides, so it is
- * re-requested on return. Silently does nothing where unsupported.
+ * green confirmation or QR code). Uses the native Screen Wake Lock API on
+ * secure pages (https:// or localhost), and falls back to a tiny silent
+ * looping H.264 video (/media/keepalive.mp4) on plain http:// so phones and
+ * tablets stay awake without certificate warnings.
  */
+const KEEP_AWAKE_KEY = 'fixmymix.keepAwake';
+const KEEP_AWAKE_VIDEO_SRC = '/media/keepalive.mp4';
+const WAKE_LABELS = {
+  off: 'Off',
+  'active-native': 'On',
+  'active-video': 'On',
+  waiting: 'Tap once to keep on',
+  blocked: 'Check Auto-Lock',
+};
+
 let wakeLock = null;
+let wakeVideo = null;
+let wakeInitialized = false;
 let wakeWanted = false;
-async function acquireWakeLock() {
-  if (!wakeWanted || wakeLock || document.visibilityState !== 'visible') return;
+let wakeStatus = 'off';
+let wakeAttempt = 0;
+let gestureArmed = false;
+const wakeListeners = new Set();
+
+function ensureWakeStateLoaded() {
+  if (wakeInitialized) return;
+  wakeInitialized = true;
+  wakeWanted = readKeepAwakePref();
+  wakeStatus = wakeWanted
+    ? (typeof navigator !== 'undefined' && 'wakeLock' in navigator ? 'active-native' : 'waiting')
+    : 'off';
+}
+
+function setWakeStatus(next) {
+  if (wakeStatus === next) return;
+  wakeStatus = next;
+  syncWakeUI();
+  for (const fn of wakeListeners) fn(wakeStatus, wakeWanted);
+}
+
+function readKeepAwakePref() {
   try {
-    wakeLock = await navigator.wakeLock.request('screen');
-    wakeLock.addEventListener('release', () => { wakeLock = null; });
+    const raw = localStorage.getItem(KEEP_AWAKE_KEY);
+    if (raw === 'true' || raw === '1') return true;
+    if (raw === 'false' || raw === '0') return false;
+    // Carry over the existing /stage setting if someone already turned it off.
+    const stageSettings = JSON.parse(localStorage.getItem('fixmymix.settings') ?? 'null');
+    if (typeof stageSettings?.keepAwake === 'boolean') return stageSettings.keepAwake;
   } catch {
-    wakeLock = null;
+    // Private mode or blocked storage; default on.
+  }
+  return true;
+}
+
+export function getKeepAwakePref() {
+  return readKeepAwakePref();
+}
+
+export function setKeepAwakePref(enabled) {
+  try {
+    localStorage.setItem(KEEP_AWAKE_KEY, enabled ? 'true' : 'false');
+  } catch {
+    // Private mode; fine.
   }
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') acquireWakeLock(); });
+
+function ensureWakeVideo() {
+  if (wakeVideo) return wakeVideo;
+  const video = document.createElement('video');
+  video.className = 'keepalive-video';
+  video.src = KEEP_AWAKE_VIDEO_SRC;
+  video.muted = true;
+  video.defaultMuted = true;
+  video.loop = true;
+  video.playsInline = true;
+  video.preload = 'auto';
+  video.setAttribute('muted', '');
+  video.setAttribute('loop', '');
+  video.setAttribute('playsinline', '');
+  video.setAttribute('webkit-playsinline', '');
+  video.setAttribute('aria-hidden', 'true');
+  video.addEventListener('playing', () => {
+    if (wakeWanted) {
+      disarmWakeGesture();
+      setWakeStatus('active-video');
+    }
+  });
+  video.addEventListener('pause', () => {
+    if (wakeWanted && !wakeLock && document.visibilityState === 'visible') {
+      armWakeGesture();
+      setWakeStatus('waiting');
+    }
+  });
+  document.body.append(video);
+  wakeVideo = video;
+  return video;
+}
+
+function onWakeGesture(event) {
+  if (!wakeWanted || wakeLock) return disarmWakeGesture();
+  if (event.target?.closest?.('[data-awake-control]')) return;
+  tryVideoFallback();
+}
+
+function armWakeGesture() {
+  if (gestureArmed) return;
+  gestureArmed = true;
+  document.addEventListener('click', onWakeGesture, { capture: true, passive: true });
+  document.addEventListener('touchend', onWakeGesture, { capture: true, passive: true });
+  document.addEventListener('keydown', onWakeGesture, { capture: true, passive: true });
+}
+
+function disarmWakeGesture() {
+  if (!gestureArmed) return;
+  gestureArmed = false;
+  document.removeEventListener('click', onWakeGesture, true);
+  document.removeEventListener('touchend', onWakeGesture, true);
+  document.removeEventListener('keydown', onWakeGesture, true);
+}
+
+function stopWakeVideo() {
+  if (!wakeVideo) return;
+  try {
+    wakeVideo.pause();
+  } catch {
+    // Ignore pause failures.
+  }
+}
+
+async function tryVideoFallback() {
+  if (!wakeWanted || document.visibilityState !== 'visible') return;
+  const attempt = ++wakeAttempt;
+  const video = ensureWakeVideo();
+  try {
+    const playPromise = video.play();
+    if (playPromise && typeof playPromise.then === 'function') await playPromise;
+    if (attempt !== wakeAttempt || !wakeWanted) {
+      stopWakeVideo();
+      return;
+    }
+    disarmWakeGesture();
+    setWakeStatus('active-video');
+  } catch (error) {
+    if (attempt !== wakeAttempt || !wakeWanted) return;
+    if (error?.name === 'AbortError') return;
+    if (error?.name === 'NotAllowedError') {
+      armWakeGesture();
+      setWakeStatus('waiting');
+      return;
+    }
+    disarmWakeGesture();
+    setWakeStatus('blocked');
+  }
+}
+
+async function acquireWakeLock() {
+  if (!wakeWanted || document.visibilityState !== 'visible') return;
+  if ('wakeLock' in navigator) {
+    if (wakeLock) {
+      setWakeStatus('active-native');
+      return;
+    }
+    try {
+      const lock = await navigator.wakeLock.request('screen');
+      if (!wakeWanted) {
+        lock.release().catch(() => {});
+        return;
+      }
+      wakeLock = lock;
+      disarmWakeGesture();
+      stopWakeVideo();
+      setWakeStatus('active-native');
+      lock.addEventListener('release', () => {
+        if (wakeLock === lock) wakeLock = null;
+      });
+      return;
+    } catch {
+      wakeLock = null;
+    }
+  }
+  await tryVideoFallback();
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!wakeWanted) return;
+  if (document.visibilityState === 'visible') {
+    acquireWakeLock();
+  } else {
+    disarmWakeGesture();
+    stopWakeVideo();
+  }
+});
 /** A plain GET of a JSON endpoint, with the same error shape as post(). */
 export async function get(url) {
   let res;
@@ -176,15 +353,62 @@ export async function get(url) {
 }
 
 export function keepScreenAwake(enabled) {
-  wakeWanted = Boolean(enabled) && 'wakeLock' in navigator;
+  wakeInitialized = true;
+  wakeWanted = Boolean(enabled);
+  wakeAttempt++;
   if (!wakeWanted) {
-    wakeLock?.release().catch(() => {});
+    disarmWakeGesture();
+    stopWakeVideo();
+    const lock = wakeLock;
     wakeLock = null;
+    lock?.release().catch(() => {});
+    setWakeStatus('off');
     return;
+  }
+  if (wakeStatus === 'off') {
+    setWakeStatus(typeof navigator !== 'undefined' && 'wakeLock' in navigator ? 'active-native' : 'waiting');
   }
   acquireWakeLock();
 }
-export const wakeLockSupported = () => typeof navigator !== 'undefined' && 'wakeLock' in navigator;
+
+export function syncWakeUI() {
+  ensureWakeStateLoaded();
+  const label = WAKE_LABELS[wakeStatus] ?? 'Off';
+  for (const input of document.querySelectorAll('[data-awake-toggle]')) {
+    input.checked = wakeWanted;
+  }
+  for (const badge of document.querySelectorAll('[data-awake-state]')) {
+    badge.textContent = label;
+    badge.dataset.state = wakeStatus;
+  }
+}
+
+export function onKeepAwakeStatus(fn) {
+  ensureWakeStateLoaded();
+  wakeListeners.add(fn);
+  fn(wakeStatus, wakeWanted);
+  return () => wakeListeners.delete(fn);
+}
+
+let awakeUiBound = false;
+export function initKeepAwake() {
+  ensureWakeStateLoaded();
+  if (!awakeUiBound) {
+    awakeUiBound = true;
+    document.addEventListener('change', (event) => {
+      const input = event.target;
+      if (!(input instanceof HTMLInputElement) || !input.matches('[data-awake-toggle]')) return;
+      const enabled = input.checked;
+      setKeepAwakePref(enabled);
+      keepScreenAwake(enabled);
+      syncWakeUI();
+    });
+  }
+  keepScreenAwake(wakeWanted);
+  syncWakeUI();
+}
+
+export const wakeLockSupported = () => typeof navigator !== 'undefined' && ('wakeLock' in navigator || typeof HTMLVideoElement !== 'undefined');
 
 let toastTimer = null;
 /** A passing note to the person: "Saved", "Sent". Errors go through showError(). */

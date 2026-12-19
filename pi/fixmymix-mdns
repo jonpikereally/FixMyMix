@@ -1,0 +1,62 @@
+#!/bin/bash
+# Keeps fixmymix.local published via Avahi alongside mixingsurface.local,
+# updating automatically if the Pi's IP changes (e.g. Wi-Fi <-> Ethernet or DHCP).
+# Uses -R (--no-reverse) so it never conflicts with mixingsurface.local's PTR record.
+set -euo pipefail
+
+ALIAS="fixmymix.local"
+PUB_PID=""
+PUB_IP=""
+
+stop_pub() {
+  if [[ -n "$PUB_PID" ]]; then
+    kill "$PUB_PID" 2>/dev/null || true
+    wait "$PUB_PID" 2>/dev/null || true
+    PUB_PID=""
+    PUB_IP=""
+  fi
+}
+
+cleanup() {
+  stop_pub
+  exit 0
+}
+trap cleanup TERM INT EXIT
+
+pick_ip() {
+  local lines iface ip
+  lines="$(ip -4 -o addr show scope global 2>/dev/null || true)"
+  # Prefer wired Ethernet, then Wi-Fi, then any remaining non-virtual interface.
+  for pattern in '^(eth|en)' '^(wl)' '.*'; do
+    while read -r _ iface _ cidr _; do
+      [[ -n "$iface" && -n "$cidr" ]] || continue
+      [[ "$iface" =~ ^(lo|docker|veth|br-|virbr) ]] && continue
+      if [[ "$iface" =~ $pattern ]]; then
+        ip="${cidr%%/*}"
+        if [[ -n "$ip" ]]; then
+          echo "$ip"
+          return 0
+        fi
+      fi
+    done <<< "$lines"
+  done
+  return 1
+}
+
+while true; do
+  CUR_IP="$(pick_ip || true)"
+  if [[ -z "$CUR_IP" ]]; then
+    stop_pub
+    sleep 2
+    continue
+  fi
+
+  if [[ "$CUR_IP" != "$PUB_IP" ]] || [[ -z "$PUB_PID" ]] || ! kill -0 "$PUB_PID" 2>/dev/null; then
+    stop_pub
+    avahi-publish -a -R "$ALIAS" "$CUR_IP" >/dev/null &
+    PUB_PID=$!
+    PUB_IP="$CUR_IP"
+    echo "Publishing $ALIAS -> $PUB_IP"
+  fi
+  sleep 5
+done

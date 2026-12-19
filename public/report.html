@@ -11,6 +11,11 @@
   <header class="toolbar no-print">
     <a href="/admin">← Back to the board</a>
     <div class="grow"></div>
+    <label class="awake-report" data-awake-control>
+      <input type="checkbox" data-awake-toggle checked>
+      <span>Keep screen awake</span>
+      <span class="muted" data-awake-state>On</span>
+    </label>
     <a id="csv" href="/api/admin/history/export" download class="btn">Download CSV</a>
     <button id="print" type="button" class="btn primary">Print / Save as PDF</button>
   </header>

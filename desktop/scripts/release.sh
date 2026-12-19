@@ -23,7 +23,7 @@ npx electron-packager . FixMyMix \
   --app-version="$VERSION" \
   --extend-info=desktop/Info.plist \
   --prune=true \
-  --ignore='^/(test|data|desktop/dist|\.github|\.claude)($|/)'
+  --ignore='^/(test|data|docs|scripts|pi|FixMyMix-build|desktop/dist|\.github|\.claude|AGENTS\.md)($|/)'
 
 # Ad-hoc signature. Without any signature, an arm64 app copied to another Mac
 # is refused as "damaged"; with one, it opens after the usual first-launch

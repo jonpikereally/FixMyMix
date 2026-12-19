@@ -1,7 +1,7 @@
 // The printable show report: fetches the log (admin session required) and lays
 // it out for paper; the browser's Print dialog turns it into a PDF.
 
-import { el, codedError, renderError, clearError } from './net.js';
+import { el, codedError, renderError, clearError, initKeepAwake } from './net.js';
 import { glyph } from './icons.js';
 
 const main = document.getElementById('report');
@@ -42,6 +42,7 @@ function renderLogin() {
     try {
       const r = await fetch('/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ passcode: input.value.trim() }) });
       if (r.ok) return load().catch(showProblem);
+initKeepAwake();
       const data = await r.json().catch(() => ({}));
       input.value = '';
       renderError(problem, codedError(data.code || 'wrong_passcode', data.error, data.errorCode ? { errorCode: data.errorCode } : {}));
@@ -110,3 +111,4 @@ function showProblem(error) {
 }
 
 load().catch(showProblem);
+initKeepAwake();

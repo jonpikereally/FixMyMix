@@ -1,0 +1,21 @@
+# Publishes fixmymix.local via Avahi alongside mixingsurface.local.
+# Installed to /etc/systemd/system/fixmymix-mdns.service by pi/setup-urls.sh.
+[Unit]
+Description=Publish fixmymix.local mDNS alias via Avahi
+After=avahi-daemon.service network.target
+Wants=avahi-daemon.service
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/local/sbin/fixmymix-mdns
+Restart=always
+RestartSec=2
+TimeoutStopSec=5
+Nice=15
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

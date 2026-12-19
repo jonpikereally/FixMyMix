@@ -1,0 +1,30 @@
+#!/bin/bash
+# Persists FixMyMix settings, roster, optional HTTPS cert, and /etc/fixmymix.env
+# to the read-only SD card using MixingSurface's mixingsurface-keep helper.
+#
+# Run this manually after changing your roster, passcode, port, or HTTPS cert.
+# It is intentionally NOT wired to a PathChanged unit so performer taps during
+# a show stay in RAM instead of remounting the SD card on every button press.
+#
+#   sudo fixmymix-save
+set -euo pipefail
+stop() { echo "Stopped: $*" >&2; exit 1; }
+
+[[ $EUID -eq 0 ]] || stop "run it with sudo."
+
+TARGETS=()
+[[ -d /var/lib/fixmymix ]] && TARGETS+=(/var/lib/fixmymix)
+[[ -f /etc/fixmymix.env ]] && TARGETS+=(/etc/fixmymix.env)
+[[ ${#TARGETS[@]} -gt 0 ]] || stop "nothing to save (no /var/lib/fixmymix or /etc/fixmymix.env)."
+
+if [[ "$(findmnt -no FSTYPE /)" != overlay ]]; then
+  sync
+  echo "System is writable right now; FixMyMix data is already on the card (synced)."
+  exit 0
+fi
+
+KEEP=/usr/local/sbin/mixingsurface-keep
+[[ -x "$KEEP" ]] || stop "system is read-only, but $KEEP was not found."
+
+"$KEEP" "${TARGETS[@]}"
+echo "Saved to SD card: ${TARGETS[*]}"

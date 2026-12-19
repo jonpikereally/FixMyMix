@@ -1,0 +1,40 @@
+# Starts FixMyMix on the show Raspberry Pi alongside MixingSurface.
+# pi/install.sh installs this to /etc/systemd/system/fixmymix.service and sets
+# ExecStart to the actual node binary path.
+[Unit]
+Description=FixMyMix: on-stage monitor mix request server
+# Binds 0.0.0.0 and reads LAN addresses on demand, so it waits for no network.
+After=local-fs.target
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/bin/node /opt/fixmymix/src/server.js
+WorkingDirectory=/opt/fixmymix
+User=fixmymix
+# /var/lib/fixmymix: config.json, state.json, and optional HTTPS cert/key.
+StateDirectory=fixmymix
+Environment=FIXMYMIX_DATA_DIR=/var/lib/fixmymix
+Environment=NODE_ENV=production
+Environment=PORT=8080
+Environment=FIXMYMIX_AUTO_CERT=1
+Environment=HOST=0.0.0.0
+# Optional overrides (ADMIN_PASSCODE, PORT, FIXMYMIX_AUTO_CERT, HOST).
+EnvironmentFile=-/etc/fixmymix.env
+Restart=always
+RestartSec=2
+TimeoutStopSec=5
+# Lower priority than MixingSurface (Nice=-10) so faders always come first.
+Nice=10
+# Guardrails for a 1 GB Pi sharing RAM with tmpfs overlayroot.
+MemoryHigh=160M
+MemoryMax=256M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

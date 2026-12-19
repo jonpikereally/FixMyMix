@@ -1,0 +1,24 @@
+# Runs tests, JS syntax checks, and Pi shell script checks on pushes and PRs.
+name: CI
+
+on:
+  push:
+    branches: [main, staging]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+      - name: Check JS syntax
+        run: |
+          for f in src/*.js scripts/*.mjs public/js/*.js desktop/*.js; do
+            node --check "$f"
+          done
+      - name: Check Pi shell scripts
+        run: bash -n pi/install.sh pi/fixmymix-save pi/fixmymix-mdns pi/setup-urls.sh

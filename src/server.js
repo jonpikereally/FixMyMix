@@ -20,6 +20,7 @@ import { loadTls, createCertificate } from './tls.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const MAX_BODY_BYTES = 256 * 1024; // a setup file for a big band is ~30 KB
+export const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 
 const CONTENT_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -32,6 +33,7 @@ const CONTENT_TYPES = {
   '.ico': 'image/x-icon',
   '.txt': 'text/plain; charset=utf-8',
   '.xml': 'application/xml; charset=utf-8',
+  '.mp4': 'video/mp4',
 };
 
 // Strict-Transport-Security is deliberately absent: LAN mode is plain HTTP and
@@ -153,7 +155,7 @@ function readBody(req) {
   });
 }
 
-async function serveStatic(res, urlPath) {
+async function serveStatic(req, res, urlPath) {
   const relative = PAGES[urlPath] ?? urlPath.replace(/^\/+/, '');
   const file = path.resolve(PUBLIC_DIR, relative);
   if (!file.startsWith(PUBLIC_DIR + path.sep)) throw new ApiError(404, 'Page not found.', 'page_not_found');
@@ -163,7 +165,35 @@ async function serveStatic(res, urlPath) {
   } catch {
     throw new ApiError(404, 'Page not found.', 'page_not_found');
   }
-  send(res, 200, data, { 'Content-Type': CONTENT_TYPES[path.extname(file)] ?? 'application/octet-stream' });
+  const type = CONTENT_TYPES[path.extname(file)] ?? 'application/octet-stream';
+  const headers = { 'Content-Type': type, 'Accept-Ranges': 'bytes' };
+  const range = req.headers.range;
+  if (range && data.length > 0) {
+    const match = /^bytes=(\d*)-(\d*)$/.exec(String(range).trim());
+    if (match && (match[1] !== '' || match[2] !== '')) {
+      let start;
+      let end;
+      if (match[1] === '') {
+        const suffix = Number(match[2]);
+        start = Math.max(0, data.length - suffix);
+        end = data.length - 1;
+      } else {
+        start = Number(match[1]);
+        end = match[2] === '' ? data.length - 1 : Math.min(Number(match[2]), data.length - 1);
+      }
+      if (!Number.isInteger(start) || !Number.isInteger(end) || start > end || start >= data.length) {
+        send(res, 416, '', { ...headers, 'Content-Range': `bytes */${data.length}`, 'Content-Length': '0' });
+        return;
+      }
+      send(res, 206, data.subarray(start, end + 1), {
+        ...headers,
+        'Content-Range': `bytes ${start}-${end}/${data.length}`,
+        'Content-Length': String(end - start + 1),
+      });
+      return;
+    }
+  }
+  send(res, 200, data, { ...headers, 'Content-Length': String(data.length) });
 }
 
 function attachStream(hub, req, res, memberId) {
@@ -177,11 +207,11 @@ function attachStream(hub, req, res, memberId) {
   req.on('close', detach);
 }
 
-function createRequestListener({ api, log, info }) {
+export function createRequestListener({ api, log, info }) {
   return async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     try {
-      if (url.pathname === '/api/info') return sendJson(res, { status: 200, json: { mode: 'lan', devices: api.hub.size(), ...info() } });
+      if (url.pathname === '/api/info') return sendJson(res, { status: 200, json: { version: VERSION, mode: 'lan', devices: api.hub.size(), ...info() } });
       if (url.pathname.startsWith('/api/')) {
         const result = await api.handle({
           method: req.method,
@@ -196,7 +226,7 @@ function createRequestListener({ api, log, info }) {
         return sendJson(res, result);
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') throw new ApiError(405, 'Method not allowed.', 'method_not_allowed');
-      await serveStatic(res, url.pathname);
+      await serveStatic(req, res, url.pathname);
     } catch (error) {
       const response = errorResponse(error, log);
       // A person who typed a wrong address gets a readable line, not JSON.
@@ -440,6 +470,10 @@ export async function start({
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (process.argv.includes('--version') || process.argv.includes('-v')) {
+    console.log(VERSION);
+    process.exit(0);
+  }
   const running = await start().catch((error) => {
     const slug = error.code === 'EADDRINUSE' || error.code === 'EACCES' ? 'port_in_use' : 'server_start_failed';
     console.error(`\n  FixMyMix could not start: ${withCode(error.message, errorCode(slug))}\n  ${ERRORS[slug].help}\n`);

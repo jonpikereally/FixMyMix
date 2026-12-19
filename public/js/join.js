@@ -1,5 +1,5 @@
 import { qrSvg } from './qr.js';
-import { el, renderError, clearError } from './net.js';
+import { el, renderError, clearError, initKeepAwake } from './net.js';
 
 const $ = (id) => document.getElementById(id);
 const ui = {
@@ -149,3 +149,4 @@ renderHosts();
 render();
 refresh();
 setInterval(refresh, 15_000); // the address changes when the Wi-Fi does
+initKeepAwake();

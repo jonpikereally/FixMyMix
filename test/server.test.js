@@ -6,7 +6,13 @@ import path from 'node:path';
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
-import { start } from '../src/server.js';
+import { execFileSync } from 'node:child_process';
+import { Duplex } from 'node:stream';
+import { fileURLToPath } from 'node:url';
+import { Store } from '../src/state.js';
+import { createApi } from '../src/api.js';
+import { createAuth } from '../src/auth.js';
+import { start, createRequestListener, VERSION } from '../src/server.js';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'fmm-'));
 const quiet = () => {};
@@ -148,5 +154,111 @@ test('the IPv6 loopback listener is optional: something else on [::1]:port does 
   assert.equal(running.port, port);
   const v4 = await new Promise((resolve, reject) => http.get({ host: '127.0.0.1', port, path: '/api/info' }, (res) => resolve(res.statusCode)).on('error', reject));
   assert.equal(v4, 200);
+});
+
+const TEST_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const MP4_PATH = path.join(TEST_ROOT, 'public', 'media', 'keepalive.mp4');
+const MP4_SIZE = fs.statSync(MP4_PATH).size;
+
+class MockSocket extends Duplex {
+  constructor() {
+    super();
+    this.chunks = [];
+  }
+  _read() {}
+  _write(chunk, _encoding, callback) {
+    this.chunks.push(Buffer.from(chunk));
+    callback();
+  }
+}
+
+function makeListener() {
+  const store = new Store();
+  store.quickSetup(1, 1);
+  const auth = createAuth({ secret: 'a'.repeat(64), passcode: '1234' });
+  const api = createApi({ store, auth });
+  return createRequestListener({
+    api,
+    log: () => {},
+    info: () => ({ urls: ['http://192.168.1.10:8080'], httpsUrls: [] }),
+  });
+}
+
+function invoke(listener, { method = 'GET', url = '/', headers = {} }) {
+  return new Promise((resolve, reject) => {
+    const reqSocket = new MockSocket();
+    const resSocket = new MockSocket();
+    const req = new http.IncomingMessage(reqSocket);
+    req.method = method;
+    req.url = url;
+    req.headers = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));
+    const res = new http.ServerResponse(req);
+    res.assignSocket(resSocket);
+    res.on('finish', () => {
+      const raw = Buffer.concat(resSocket.chunks);
+      const sep = raw.indexOf('\r\n\r\n');
+      const headText = sep === -1 ? '' : raw.subarray(0, sep).toString('utf8');
+      const respHeaders = {};
+      for (const line of headText.split('\r\n').slice(1)) {
+        const colon = line.indexOf(':');
+        if (colon === -1) continue;
+        respHeaders[line.slice(0, colon).trim().toLowerCase()] = line.slice(colon + 1).trim();
+      }
+      const body = sep === -1 ? Buffer.alloc(0) : raw.subarray(sep + 4);
+      resolve({ statusCode: res.statusCode, headers: respHeaders, body });
+    });
+    Promise.resolve(listener(req, res)).catch(reject);
+  });
+}
+
+test('GET /api/info includes package version and mode', async () => {
+  const res = await invoke(makeListener(), { method: 'GET', url: '/api/info' });
+  assert.equal(res.statusCode, 200);
+  const json = JSON.parse(res.body.toString('utf8'));
+  assert.equal(json.version, VERSION);
+  assert.equal(json.mode, 'lan');
+  assert.deepEqual(json.urls, ['http://192.168.1.10:8080']);
+});
+
+test('HEAD /media/keepalive.mp4 returns video/mp4, Accept-Ranges, Content-Length, and empty body', async () => {
+  const res = await invoke(makeListener(), { method: 'HEAD', url: '/media/keepalive.mp4' });
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.headers['content-type'], 'video/mp4');
+  assert.equal(res.headers['accept-ranges'], 'bytes');
+  assert.equal(res.headers['content-length'], String(MP4_SIZE));
+  assert.ok(MP4_SIZE > 0);
+  assert.equal(res.body.length, 0);
+});
+
+test('GET /media/keepalive.mp4 honors Range requests with 206 Partial Content', async () => {
+  const res = await invoke(makeListener(), {
+    method: 'GET',
+    url: '/media/keepalive.mp4',
+    headers: { Range: 'bytes=0-15' },
+  });
+  assert.equal(res.statusCode, 206);
+  assert.equal(res.headers['content-type'], 'video/mp4');
+  assert.equal(res.headers['accept-ranges'], 'bytes');
+  assert.equal(res.headers['content-range'], `bytes 0-15/${MP4_SIZE}`);
+  assert.equal(res.headers['content-length'], '16');
+  assert.equal(res.body.length, 16);
+  assert.ok(res.body.includes(Buffer.from('ftyp')));
+});
+
+test('GET /media/keepalive.mp4 returns 416 with Content-Length 0 on unsatisfiable range', async () => {
+  const res = await invoke(makeListener(), {
+    method: 'GET',
+    url: '/media/keepalive.mp4',
+    headers: { Range: 'bytes=999999-' },
+  });
+  assert.equal(res.statusCode, 416);
+  assert.equal(res.headers['content-range'], `bytes */${MP4_SIZE}`);
+  assert.equal(res.headers['content-length'], '0');
+  assert.equal(res.body.length, 0);
+});
+
+test('node src/server.js --version prints package version and exits 0', () => {
+  const out = execFileSync(process.execPath, [path.join(TEST_ROOT, 'src', 'server.js'), '--version'], { encoding: 'utf8' });
+  assert.equal(out.trim(), VERSION);
 });
 

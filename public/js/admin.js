@@ -1,4 +1,4 @@
-import { watchState, post, get, toast, showError, renderError, clearError, codedError, el, ago, keepScreenAwake, vibrate } from './net.js';
+import { watchState, post, get, toast, showError, renderError, clearError, codedError, el, ago, initKeepAwake, vibrate } from './net.js';
 import { ICONS, glyph, guessIcon } from './icons.js';
 import { createMidi, renderMidiPanel } from './midi.js';
 import { createKeys, renderKeysPanel } from './keys.js';
@@ -456,7 +456,6 @@ function render() {
   ui.tabSetup.className = view === 'setup' ? 'primary' : 'ghost';
   ui.tabHistory.className = view === 'history' ? 'primary' : 'ghost';
   ui.subtitle.textContent = admin ? ({ board: 'Mix board', setup: 'Setup', history: 'Show log' })[view] : 'Locked';
-  keepScreenAwake(admin); // the board must stay visible through the set
 
   ui.allowMessages.checked = Boolean(state.show.messaging);
   ui.buzzDefault.checked = Boolean(state.show.buzzDefault);
@@ -775,3 +774,5 @@ watchState({
     ui.offline.classList.toggle('hidden', live);
   },
 });
+
+initKeepAwake();

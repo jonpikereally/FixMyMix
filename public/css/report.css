@@ -28,6 +28,9 @@ tr.cancelled td.what { color: var(--muted); text-decoration: line-through; }
 .error-line { color: var(--danger); font-weight: 600; }
 a.error-help { color: inherit; text-decoration: underline; margin-left: 4px; }
 .login input { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; width: 100%; margin: 8px 0 12px; }
+.awake-report { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; cursor: pointer; user-select: none; }
+.awake-report input { accent-color: var(--accent); }
+.keepalive-video { position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0.01; pointer-events: none; }
 @media print {
   .no-print { display: none !important; }
   main { max-width: none; padding: 0; }

@@ -3,7 +3,7 @@
 // themselves, and served by FixMyMix so it works on the show Wi-Fi offline.
 
 import { ERRORS, ERRORS_DOC_URL, helpUrl, llmPrompt } from './errors.js';
-import { el, toast, showError } from './net.js';
+import { el, toast, showError, initKeepAwake } from './net.js';
 
 const list = document.getElementById('list');
 const search = document.getElementById('search');
@@ -96,3 +96,4 @@ function focusHash() {
 }
 window.addEventListener('hashchange', focusHash);
 focusHash();
+initKeepAwake();

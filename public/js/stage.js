@@ -1,4 +1,4 @@
-import { watchState, post, toast, showError, renderError, el, vibrate, ago, keepScreenAwake, wakeLockSupported } from './net.js';
+import { watchState, post, toast, showError, renderError, clearError, el, vibrate, ago, initKeepAwake, getKeepAwakePref, onKeepAwakeStatus } from './net.js';
 import { glyph } from './icons.js';
 import { createMidi, renderMidiPanel } from './midi.js';
 import { createKeys, renderKeysPanel } from './keys.js';
@@ -387,7 +387,7 @@ function render() {
     renderKeysPanel(ui.keysPanel, keys, MIDI_LABELS);
   }
   ui.autoDismiss.checked = settings.autoDismiss;
-  ui.keepAwake.checked = settings.keepAwake;
+  ui.keepAwake.checked = getKeepAwakePref();
   ui.swipe.checked = settings.swipe;
   for (const input of ui.layoutInputs) input.checked = input.value === settings.layout;
   const member = currentMember();
@@ -527,16 +527,23 @@ ui.channels.addEventListener('touchend', (event) => {
 }, { passive: true });
 ui.channels.addEventListener('touchcancel', () => { touchStart = null; }, { passive: true });
 
-ui.keepAwake.addEventListener('change', () => {
-  settings.keepAwake = ui.keepAwake.checked;
+const KEEP_AWAKE_HINTS = {
+  off: 'Off — your phone may lock normally while this page is open.',
+  'active-native': 'Stops the phone locking while this page is open, so you never miss a green confirmation.',
+  'active-video': 'Stops the phone locking while this page is open, so you never miss a green confirmation.',
+  waiting: 'Tap anywhere on the page once to keep the screen on (plain http:// needs a tap to start).',
+};
+initKeepAwake();
+onKeepAwakeStatus((status, wanted) => {
+  settings.keepAwake = wanted;
   writeStored(SETTINGS_KEY, settings);
-  keepScreenAwake(settings.keepAwake);
+  if (status === 'blocked') {
+    renderError(ui.keepAwakeHint, 'wake_lock_unsupported');
+  } else {
+    clearError(ui.keepAwakeHint);
+    ui.keepAwakeHint.textContent = KEEP_AWAKE_HINTS[status] ?? KEEP_AWAKE_HINTS.off;
+  }
 });
-if (!wakeLockSupported()) {
-  ui.keepAwake.disabled = true;
-  renderError(ui.keepAwakeHint, 'wake_lock_unsupported');
-}
-keepScreenAwake(settings.keepAwake);
 
 ui.composer.addEventListener('submit', (event) => {
   event.preventDefault();
